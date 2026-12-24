@@ -347,8 +347,13 @@ export function useEditor(): EditorContext {
       store.updateVideoClip(id, patch, canvasId ?? targetId),
     splitVideoClip: (id, atMs, canvasId) =>
       store.splitVideoClip(id, atMs, canvasId ?? targetId),
-    duplicateVideoClip: (id, durationMs, canvasId) =>
-      store.duplicateVideoClip(id, durationMs, canvasId ?? targetId),
+    duplicateVideoClip: (id, durationMs, canvasId, mediaDurationMs) =>
+      store.duplicateVideoClip(
+        id,
+        durationMs,
+        canvasId ?? targetId,
+        mediaDurationMs
+      ),
     removeVideoClips: (ids, canvasId) =>
       store.removeVideoClips(ids, canvasId ?? targetId),
     setAspect: store.setAspect,

@@ -859,14 +859,24 @@ export function useAnimateTimeline() {
         toast.error("Could not duplicate this video clip")
         return
       }
-      const newId = duplicateVideoClip(id, clip.endMs - clip.startMs)
+      const newId = duplicateVideoClip(
+        id,
+        clip.endMs - clip.startMs,
+        undefined,
+        videoSourceDurationMs
+      )
       if (!newId) {
         toast.error("Could not duplicate this video clip")
         return
       }
       setSelectedVideoClipIds([newId])
     },
-    [duplicateVideoClip, resolvedVideoClips, setSelectedVideoClipIds]
+    [
+      duplicateVideoClip,
+      resolvedVideoClips,
+      setSelectedVideoClipIds,
+      videoSourceDurationMs,
+    ]
   )
 
   const copyVideoClip = React.useCallback(
