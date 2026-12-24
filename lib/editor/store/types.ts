@@ -189,7 +189,8 @@ export type EditorActions = {
   duplicateVideoClip: (
     id: string,
     durationMs: number,
-    canvasId?: string
+    canvasId?: string,
+    mediaDurationMs?: number
   ) => string | null
   /** Delete one or more video sections. */
   removeVideoClips: (ids: string[], canvasId?: string) => void

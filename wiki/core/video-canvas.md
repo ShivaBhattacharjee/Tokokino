@@ -182,6 +182,12 @@ Used by live Animate seek **and** crop dialog so poster frame matches canvas.
 
 Default when `videoClips` empty: whole source from 0.
 
+Duplicating a section inserts the copy after it and shifts later sections
+together. If the copy or any shifted section would exceed the one-hour
+timeline, the editor declines the duplicate and preserves undo and redo.
+For a section that runs to the end of the file, the timeline passes the
+source duration so the store can check how much room it needs.
+
 **Duration coupling (one-way).** The two timelines are independent in content but
 not in length. Every trim action (`updateVideoClip`, `splitVideoClip`,
 `duplicateVideoClip`, `removeVideoClips`) refits `animation.durationMs` against
@@ -200,9 +206,9 @@ The refit is deliberately conservative, because the end handle is the user's:
   moves in both directions with it.
 - Once it differs, it was set by hand: a trim that shortens the track may pull it
   **in**, while extending the track never pushes it back out.
-- A section with `endMs: null` is skipped entirely — the store has no idea how
-  long the media is, and such a track already ends at the source duration that
-  `durationMs` holds.
+- When a section has `endMs: null`, refitting needs the source duration.
+  Duplicate supplies it so a shifted tail stays in playback and export
+  without changing the section's open end.
 
 **Audio mute is three layers.** `lib/editor/audio-timeline.ts` resolves them, and
 the narrower one wins:

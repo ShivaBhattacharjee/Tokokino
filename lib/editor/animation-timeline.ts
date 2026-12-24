@@ -12,6 +12,14 @@ export const TIMELINE_HEADROOM_MS = 15000
 export const RULER_TRAILING_PX = 64
 export const MIN_HANDLE_TRAILING_PX = 96
 
+/** Initial end-handle position when a video's filmstrip loads. */
+export function importedVideoDurationMs(sourceMs: number) {
+  return Math.max(
+    MIN_DURATION_MS,
+    Math.min(MAX_DURATION_MS, Math.round(sourceMs / 100) * 100)
+  )
+}
+
 export type TimelineSegment = {
   startMs: number
   durationMs: number
@@ -30,18 +38,19 @@ export function timelineEndFor(
 }
 
 /**
- * Where the video track ends on the timeline, or null when a clip runs to the
- * end of the source: the store has no idea how long the media actually is, so
- * an open-ended clip's length is only knowable once something writes `endMs`.
+ * Where the video track ends, or null if a section runs to the end of
+ * the source and the caller doesn't know the media duration.
  */
 export function videoTrackEndMs(
-  clips: readonly VideoTimelineClip[]
+  clips: readonly VideoTimelineClip[],
+  mediaDurationMs?: number
 ): number | null {
   let end = 0
   for (const clip of clips) {
-    if (clip.endMs === null) return null
+    const endMs = clip.endMs ?? mediaDurationMs
+    if (endMs === undefined) return null
     const startMs = clip.timelineStartMs ?? clip.startMs
-    end = Math.max(end, startMs + (clip.endMs - clip.startMs))
+    end = Math.max(end, startMs + (endMs - clip.startMs))
   }
   return end
 }

@@ -1,4 +1,5 @@
 import {
+  importedVideoDurationMs,
   keyframeTrackEndMs,
   MAX_DURATION_MS,
   MIN_DURATION_MS,
@@ -33,14 +34,27 @@ const DEFAULT_VIDEO_CLIPS: VideoTimelineClip[] = [
  */
 const fitDurationToContent = (
   canvas: CanvasState,
-  videoClips: readonly VideoTimelineClip[]
+  videoClips: readonly VideoTimelineClip[],
+  mediaDurationMs?: number
 ) => {
-  const nextEnd = videoTrackEndMs(videoClips)
+  const nextEnd = videoTrackEndMs(videoClips, mediaDurationMs)
   if (nextEnd === null) return null
-  const previousEnd = videoTrackEndMs(canvas.videoClips ?? DEFAULT_VIDEO_CLIPS)
+  const previousEnd = videoTrackEndMs(
+    canvas.videoClips ?? DEFAULT_VIDEO_CLIPS,
+    mediaDurationMs
+  )
   if (previousEnd === nextEnd) return null
   const animation = getCanvasAnimation(canvas)
-  const follows = previousEnd === null || previousEnd === animation.durationMs
+  // Import snaps the end handle to 100 ms. Only an open track still
+  // ending at the source length can inherit that rounded duration.
+  const follows =
+    previousEnd === null ||
+    previousEnd === animation.durationMs ||
+    (previousEnd === mediaDurationMs &&
+      (canvas.videoClips ?? DEFAULT_VIDEO_CLIPS).some(
+        (clip) => clip.endMs === null
+      ) &&
+      importedVideoDurationMs(previousEnd) === animation.durationMs)
   const grew = previousEnd !== null && nextEnd > previousEnd
   const handSet = grew
     ? animation.durationMs
@@ -59,6 +73,7 @@ const fitDurationToContent = (
 }
 
 export const createMediaActions = ({
+  get,
   commitCanvas,
   commitCanvasEffect,
 }: CommitContext) =>
@@ -185,48 +200,69 @@ export const createMediaActions = ({
       )
       return newId
     },
-    duplicateVideoClip: (id, durationMs, canvasId) => {
-      let newId: string | null = null
+    duplicateVideoClip: (id, durationMs, canvasId, mediaDurationMs) => {
+      const state = get().present
+      const resolvedId = canvasId ?? state.activeCanvasId
+      const canvas = state.canvases.find((c) => c.id === resolvedId)
+      if (
+        !canvas ||
+        !Number.isFinite(durationMs) ||
+        durationMs <= 0 ||
+        (mediaDurationMs !== undefined &&
+          (!Number.isFinite(mediaDurationMs) || mediaDurationMs <= 0))
+      )
+        return null
+
+      const clips = canvas.videoClips ?? DEFAULT_VIDEO_CLIPS
+      const source = clips.find((clip) => clip.id === id)
+      if (!source) return null
+      const sourceStart = source.timelineStartMs ?? source.startMs
+      const insertAt = sourceStart + durationMs
+      // resolveRippleDrop clamps drags at the timeline edge. A copy must
+      // fit after its source, never slide back on top of it.
+      if (insertAt + durationMs > MAX_DURATION_MS) return null
+
+      const others = clips
+        .filter((clip) => clip.id !== id)
+        .map((clip) => ({
+          startMs: clip.timelineStartMs ?? clip.startMs,
+          durationMs:
+            (clip.endMs ?? mediaDurationMs ?? Infinity) - clip.startMs,
+        }))
+      const { startMs, shiftAfterMs, shiftMs } = resolveRippleDrop(
+        insertAt,
+        durationMs,
+        others,
+        MAX_DURATION_MS
+      )
+      if (startMs !== insertAt) return null
+      if (
+        shiftMs > 0 &&
+        others.some(
+          (clip) =>
+            clip.startMs >= shiftAfterMs &&
+            clip.startMs + clip.durationMs + shiftMs > MAX_DURATION_MS
+        )
+      )
+        return null
+
+      const newId = makeId()
+      const endMs = source.endMs ?? source.startMs + durationMs
+      const videoClips = [
+        ...clips.map((clip) => {
+          if (clip.id === id) return { ...clip, endMs }
+          const timelineStartMs = clip.timelineStartMs ?? clip.startMs
+          return timelineStartMs < shiftAfterMs
+            ? clip
+            : { ...clip, timelineStartMs: timelineStartMs + shiftMs }
+        }),
+        { ...source, id: newId, endMs, timelineStartMs: startMs },
+      ]
       commitCanvas(
-        canvasId,
-        (canvas) => {
-          const clips = canvas.videoClips ?? DEFAULT_VIDEO_CLIPS
-          const source = clips.find((clip) => clip.id === id)
-          if (!source || durationMs <= 0) return {}
-          const sourceStart = source.timelineStartMs ?? source.startMs
-          const sourceEndMs = source.endMs ?? source.startMs + durationMs
-          const { startMs, shiftAfterMs, shiftMs } = resolveRippleDrop(
-            sourceStart + durationMs,
-            durationMs,
-            clips
-              .filter((clip) => clip.id !== id)
-              .map((clip) => ({
-                startMs: clip.timelineStartMs ?? clip.startMs,
-                durationMs:
-                  clip.endMs === null ? durationMs : clip.endMs - clip.startMs,
-              })),
-            MAX_DURATION_MS
-          )
-          newId = makeId()
-          const videoClips = [
-            ...clips.map((clip) => {
-              const timelineStartMs = clip.timelineStartMs ?? clip.startMs
-              const positioned =
-                timelineStartMs < shiftAfterMs
-                  ? clip
-                  : { ...clip, timelineStartMs: timelineStartMs + shiftMs }
-              return clip.id === id && clip.endMs === null
-                ? { ...positioned, endMs: sourceEndMs }
-                : positioned
-            }),
-            {
-              ...source,
-              id: newId,
-              endMs: sourceEndMs,
-              timelineStartMs: startMs,
-            },
-          ]
-          return { videoClips, ...fitDurationToContent(canvas, videoClips) }
+        resolvedId,
+        {
+          videoClips,
+          ...fitDurationToContent(canvas, videoClips, mediaDurationMs),
         },
         "video-duplicate"
       )

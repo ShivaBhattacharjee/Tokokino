@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
+import { MAX_DURATION_MS } from "@/lib/editor/animation-timeline"
 import { useEditorStore } from "@/lib/editor/store"
 
 const store = useEditorStore
@@ -102,6 +103,130 @@ describe("video timeline store actions", () => {
 
     expect(duplicate.timelineStartMs).toBe(2_000)
     expect(successor.timelineStartMs).toBe(4_000)
+  })
+
+  it("refuses a copy that would be clamped back onto its source", () => {
+    store.getState().updateVideoClip("video-main", {
+      timelineStartMs: MAX_DURATION_MS - 1_999,
+      endMs: 1_000,
+    })
+    const before = store.getState()
+
+    expect(before.duplicateVideoClip("video-main", 1_000)).toBeNull()
+    expect(store.getState()).toBe(before)
+  })
+
+  it("does not push the end of a later section past the timeline limit", () => {
+    initializeVideoClip()
+    const tail = store.getState().splitVideoClip("video-main", 1_000)!
+    const last = store.getState().splitVideoClip(tail, 2_000)!
+    store.getState().updateVideoClip(last, {
+      timelineStartMs: MAX_DURATION_MS - 3_000,
+    })
+    const before = store.getState()
+
+    expect(before.duplicateVideoClip("video-main", 1_000)).toBeNull()
+    expect(store.getState()).toBe(before)
+  })
+
+  it("allows a ripple that fits exactly and undoes it in one step", () => {
+    initializeVideoClip()
+    const tail = store.getState().splitVideoClip("video-main", 1_000)!
+    store.getState().updateVideoClip("video-main", {
+      timelineStartMs: MAX_DURATION_MS - 6_000,
+    })
+    store.getState().updateVideoClip(tail, {
+      timelineStartMs: MAX_DURATION_MS - 5_000,
+    })
+    const before = videoClips()
+
+    const copy = store.getState().duplicateVideoClip("video-main", 1_000)
+    expect(copy).toBeTruthy()
+    expect(videoClips()!.find((c) => c.id === copy)?.timelineStartMs).toBe(
+      MAX_DURATION_MS - 5_000
+    )
+    expect(videoClips()!.find((c) => c.id === tail)?.timelineStartMs).toBe(
+      MAX_DURATION_MS - 4_000
+    )
+    store.getState().undo()
+    expect(videoClips()).toEqual(before)
+  })
+
+  it("checks the remaining source length of an open-ended successor", () => {
+    const tail = store.getState().splitVideoClip("video-main", 1_000)!
+    store.getState().updateVideoClip("video-main", {
+      timelineStartMs: MAX_DURATION_MS - 6_000,
+    })
+    store.getState().updateVideoClip(tail, {
+      timelineStartMs: MAX_DURATION_MS - 5_000,
+    })
+    const before = store.getState()
+    expect(
+      before.duplicateVideoClip("video-main", 1_000, undefined, 5_001)
+    ).toBeNull()
+    expect(store.getState()).toBe(before)
+
+    expect(
+      before.duplicateVideoClip("video-main", 1_000, undefined, 5_000)
+    ).toBeTruthy()
+    expect(videoClips()!.find((c) => c.id === tail)).toMatchObject({
+      timelineStartMs: MAX_DURATION_MS - 4_000,
+      endMs: null,
+    })
+  })
+
+  it("keeps an open-ended tail in playback after a copy", () => {
+    store.getState().setAnimationDuration(5_000)
+    const tail = store.getState().splitVideoClip("video-main", 1_000)!
+
+    store.getState().duplicateVideoClip("video-main", 1_000, undefined, 5_000)
+    expect(durationMs()).toBe(6_000)
+    expect(videoClips()!.find((c) => c.id === tail)?.endMs).toBeNull()
+    store.getState().undo()
+    expect(durationMs()).toBe(5_000)
+
+    store.getState().setAnimationDuration(3_000)
+    store.getState().duplicateVideoClip("video-main", 1_000, undefined, 5_000)
+    expect(durationMs()).toBe(3_000)
+  })
+
+  it.each([
+    [5_040, 5_000],
+    [5_060, 5_100],
+    [800, 1_000],
+  ])(
+    "extends the automatic duration for a %i ms video",
+    (sourceMs, initialMs) => {
+      store.getState().setAnimationDuration(initialMs)
+      store
+        .getState()
+        .duplicateVideoClip("video-main", sourceMs, undefined, sourceMs)
+      expect(durationMs()).toBe(sourceMs * 2)
+    }
+  )
+
+  it("recognizes the rounded import duration after a split", () => {
+    store.getState().setAnimationDuration(5_000)
+    store.getState().splitVideoClip("video-main", 1_000)
+    store.getState().duplicateVideoClip("video-main", 1_000, undefined, 5_040)
+    expect(durationMs()).toBe(6_040)
+  })
+
+  it("does not round an explicitly trimmed track when checking the end handle", () => {
+    store.getState().updateVideoClip("video-main", { endMs: 5_040 })
+    store.getState().setAnimationDuration(5_000)
+    store.getState().duplicateVideoClip("video-main", 5_040, undefined, 6_000)
+    expect(durationMs()).toBe(5_000)
+  })
+
+  it("preserves redo when a copy is refused", () => {
+    initializeVideoClip()
+    store.getState().splitVideoClip("video-main", 1_000)
+    store.getState().undo()
+
+    expect(store.getState().duplicateVideoClip("missing", 1_000)).toBeNull()
+    store.getState().redo()
+    expect(videoClips()).toHaveLength(2)
   })
 
   it("deletes only the requested section and restores it with undo", () => {
