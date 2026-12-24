@@ -1,4 +1,5 @@
 import {
+  importedVideoDurationMs,
   keyframeTrackEndMs,
   MAX_DURATION_MS,
   MIN_DURATION_MS,
@@ -44,7 +45,16 @@ const fitDurationToContent = (
   )
   if (previousEnd === nextEnd) return null
   const animation = getCanvasAnimation(canvas)
-  const follows = previousEnd === null || previousEnd === animation.durationMs
+  // Import snaps the end handle to 100 ms. Only an open track still
+  // ending at the source length can inherit that rounded duration.
+  const follows =
+    previousEnd === null ||
+    previousEnd === animation.durationMs ||
+    (previousEnd === mediaDurationMs &&
+      (canvas.videoClips ?? DEFAULT_VIDEO_CLIPS).some(
+        (clip) => clip.endMs === null
+      ) &&
+      importedVideoDurationMs(previousEnd) === animation.durationMs)
   const grew = previousEnd !== null && nextEnd > previousEnd
   const handSet = grew
     ? animation.durationMs

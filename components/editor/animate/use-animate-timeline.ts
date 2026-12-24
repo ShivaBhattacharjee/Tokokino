@@ -17,6 +17,7 @@ import {
   MIN_PX_PER_SECOND,
   PX_PER_SECOND,
   RULER_TRAILING_PX,
+  importedVideoDurationMs,
   resolveRippleDrop,
   timelineEndFor,
 } from "@/lib/editor/animation-timeline"
@@ -168,12 +169,7 @@ export function useAnimateTimeline() {
     // here would undo the trim whenever this ref resets (remount, mode switch).
     if (videoClips?.length) return
     appliedVideoDurationRef.current = screenshot
-    setAnimationDuration(
-      Math.max(
-        MIN_DURATION_MS,
-        Math.min(MAX_DURATION_MS, Math.round(videoDurationMs / 100) * 100)
-      )
-    )
+    setAnimationDuration(importedVideoDurationMs(videoDurationMs))
   }, [
     mainIsVideo,
     screenshot,

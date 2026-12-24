@@ -12,6 +12,14 @@ export const TIMELINE_HEADROOM_MS = 15000
 export const RULER_TRAILING_PX = 64
 export const MIN_HANDLE_TRAILING_PX = 96
 
+/** Initial end-handle position when a video's filmstrip loads. */
+export function importedVideoDurationMs(sourceMs: number) {
+  return Math.max(
+    MIN_DURATION_MS,
+    Math.min(MAX_DURATION_MS, Math.round(sourceMs / 100) * 100)
+  )
+}
+
 export type TimelineSegment = {
   startMs: number
   durationMs: number

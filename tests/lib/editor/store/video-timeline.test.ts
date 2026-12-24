@@ -190,6 +190,35 @@ describe("video timeline store actions", () => {
     expect(durationMs()).toBe(3_000)
   })
 
+  it.each([
+    [5_040, 5_000],
+    [5_060, 5_100],
+    [800, 1_000],
+  ])(
+    "extends the automatic duration for a %i ms video",
+    (sourceMs, initialMs) => {
+      store.getState().setAnimationDuration(initialMs)
+      store
+        .getState()
+        .duplicateVideoClip("video-main", sourceMs, undefined, sourceMs)
+      expect(durationMs()).toBe(sourceMs * 2)
+    }
+  )
+
+  it("recognizes the rounded import duration after a split", () => {
+    store.getState().setAnimationDuration(5_000)
+    store.getState().splitVideoClip("video-main", 1_000)
+    store.getState().duplicateVideoClip("video-main", 1_000, undefined, 5_040)
+    expect(durationMs()).toBe(6_040)
+  })
+
+  it("does not round an explicitly trimmed track when checking the end handle", () => {
+    store.getState().updateVideoClip("video-main", { endMs: 5_040 })
+    store.getState().setAnimationDuration(5_000)
+    store.getState().duplicateVideoClip("video-main", 5_040, undefined, 6_000)
+    expect(durationMs()).toBe(5_000)
+  })
+
   it("preserves redo when a copy is refused", () => {
     initializeVideoClip()
     store.getState().splitVideoClip("video-main", 1_000)
